@@ -1,6 +1,6 @@
 import { ReactNode } from 'react';
 import { AppBar, Toolbar, Typography, Button, Box, Container } from '@mui/material';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { authService } from '../api/auth';
 
 interface LayoutProps {
@@ -24,6 +24,7 @@ export default function Layout({ children, fullWidth = false }: LayoutProps) {
           <Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
             Fit Family
           </Typography>
+          
           <Button color="inherit" onClick={handleLogout}>
             Logout
           </Button>

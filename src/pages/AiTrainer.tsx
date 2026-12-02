@@ -110,7 +110,7 @@ export default function AiTrainer() {
     await executeGeneration(data, false);
   };
 
-  const executeGeneration = async (data: AiPromptForm, force: boolean) => {
+const executeGeneration = async (data: AiPromptForm, force: boolean) => {
     setLoading(true);
     setError('');
     setSuccessMsg('');
@@ -131,19 +131,19 @@ export default function AiTrainer() {
       setActivePlan(plan);
       populateEditForm(plan);
       setSuccessMsg('New plan generated! Old plan has been deactivated.');
+      setPendingPrompt(null);
     } catch (err: any) {
       if (err.response?.data?.error === 'ACTIVE_PLAN_EXISTS') {
         setPendingPrompt(data);
         setShowConfirmDialog(true);
       } else {
         setError(err.response?.data?.error || 'Failed to generate plan.');
+        setPendingPrompt(null);
       }
     } finally {
       setLoading(false);
-      setPendingPrompt(null);
     }
   };
-
   const handleConfirmNewPlan = () => {
     if (pendingPrompt) {
       executeGeneration(pendingPrompt, true);
