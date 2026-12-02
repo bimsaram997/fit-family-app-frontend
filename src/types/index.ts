@@ -54,3 +54,17 @@ export interface AiPlan {
   };
   isActive: boolean;
 }
+
+// src/types/index.ts
+export interface ManualPlan {
+  id: number;
+  name: string;
+  exercises: {
+    schedule: string;
+    bodyAnalysis: string;
+    exercises: AiExercise[];
+  };
+  isActive: boolean;
+  createdAt: string;
+  images?: { id: number; imageKey: string }[];
+}
