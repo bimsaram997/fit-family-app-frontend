@@ -38,7 +38,7 @@ export default function Login() {
     <Box className="min-h-screen flex items-center justify-center bg-gray-100 p-4">
       <Paper elevation={3} className="p-8 w-full max-w-md">
         <Typography variant="h4" component="h1" align="center" gutterBottom>
-          Fit Family Login
+          Fit Family Logins
         </Typography>
 
         {error && <Alert severity="error" className="mb-4">{error}</Alert>}
