@@ -24,7 +24,8 @@ export default function Layout({ children, fullWidth = false }: LayoutProps) {
           <Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
             Fit Family
           </Typography>
-          
+          <Button color="inherit" component={Link} to="/tracker">Tracker</Button>
+          <Button color="inherit" component={Link} to="/history">History</Button>
           <Button color="inherit" onClick={handleLogout}>
             Logout
           </Button>

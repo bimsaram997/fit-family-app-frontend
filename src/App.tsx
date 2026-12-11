@@ -4,7 +4,8 @@ import Dashboard from './pages/Dashboard';
 import Register from './pages/Register';
 import AiTrainer from './pages/AiTrainer';
 import ManualPlans from './pages/manualPlan';
-
+import Tracker from './pages/Tracker';
+import History from './pages/History';
 
 function App() {
   return (
@@ -15,6 +16,8 @@ function App() {
      <Route path="/dashboard" element={<Dashboard />} />
      <Route path = "/ai-trainer" element={<AiTrainer />} />
      <Route path="/manual-plans" element={<ManualPlans />} />
+     <Route path="/tracker" element={<Tracker />} />
+     <Route path="/history" element={<History />} />
     </Routes>
   );
 }
