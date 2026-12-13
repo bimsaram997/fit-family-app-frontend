@@ -47,7 +47,7 @@ export default function History() {
 
   return (
     <Layout>
-      <Box className="max-w-4xl mx-auto py-6 px-4">
+      <Box  className="w-full px-4 md:px-8 py-6 pb-24">
         <Typography variant="h4" color="primary" gutterBottom>Workout History</Typography>
         <Typography variant="body1" color="text.secondary" className="mb-6">
           Look back at all your past workout rounds and the weights you lifted.

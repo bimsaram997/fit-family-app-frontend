@@ -233,7 +233,7 @@ export default function Tracker() {
 
   return (
     <Layout>
-      <Box className="max-w-4xl mx-auto py-6 px-4">
+      <Box  className="w-full px-4 md:px-8 py-6 pb-24">
         
         {/* Progress Header */}
         <Paper className={`p-6 mb-6 border ${weekProgress.isFullRoundCompleted ? 'bg-green-50 border-green-300' : 'bg-blue-50 border-blue-200'}`}>

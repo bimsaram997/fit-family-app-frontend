@@ -6,6 +6,7 @@ import AiTrainer from './pages/AiTrainer';
 import ManualPlans from './pages/manualPlan';
 import Tracker from './pages/Tracker';
 import History from './pages/History';
+import WeightTracker from './pages/WeightTracker';
 
 function App() {
   return (
@@ -18,6 +19,7 @@ function App() {
      <Route path="/manual-plans" element={<ManualPlans />} />
      <Route path="/tracker" element={<Tracker />} />
      <Route path="/history" element={<History />} />
+     <Route path="/weight" element={<WeightTracker />} />
     </Routes>
   );
 }
