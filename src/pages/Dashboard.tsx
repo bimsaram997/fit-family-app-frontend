@@ -88,9 +88,7 @@ export default function Dashboard() {
             Activity Level: {user.activityLevel}
           </Typography>
         </div>
-        <Button variant="outlined" color="error" onClick={handleLogout}>
-          Logout
-        </Button>
+       
       </Box>
 
       {/* Stats Cards */}

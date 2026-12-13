@@ -21,9 +21,17 @@ export default function Layout({ children, fullWidth = false }: LayoutProps) {
       {/* Top Navigation Bar */}
       <AppBar position="static">
         <Toolbar>
-          <Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
-            Fit Family
-          </Typography>
+          <Box sx={{ flexGrow: 1 }}>
+            <Typography
+              variant="h6"
+              component={Link}
+              to="/dashboard"
+              sx={{ textDecoration: 'none', color: 'inherit' }}
+            >
+              Fit Family
+            </Typography>
+          </Box>
+
           <Button color="inherit" component={Link} to="/tracker">Tracker</Button>
           <Button color="inherit" component={Link} to="/history">History</Button>
           <Button color="inherit" onClick={handleLogout}>

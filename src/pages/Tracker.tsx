@@ -12,7 +12,13 @@ import Layout from '../components/Layout';
 import { AiPlan, ManualPlan } from '../types';
 import { getAiStatus } from '../api/ai';
 import { getManualPlans } from '../api/manualPlan';
-import { saveWorkoutLog, checkWeekLog, checkOverallWeekProgress, resetRound } from '../api/logs';
+import { 
+  saveWorkoutLog, 
+  checkWeekLog, 
+  checkOverallWeekProgress, 
+  resetRound,
+  getStartedDays
+} from '../api/logs';
 
 type ActivePlan = AiPlan | ManualPlan;
 
@@ -35,14 +41,17 @@ export default function Tracker() {
   const [loggingIndex, setLoggingIndex] = useState<number | null>(null);
   const [weightInput, setWeightInput] = useState<string>('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
   
   const [alreadyPlayedThisWeek, setAlreadyPlayedThisWeek] = useState(false);
   const [playedDate, setPlayedDate] = useState<string | null>(null);
 
-  // State to keep track of logged exercise IDs
   const [loggedIds, setLoggedIds] = useState<number[]>([]);
-
-  const [weekProgress, setWeekProgress] = useState({ daysCompleted: 0, totalDaysRequired: 0, isFullRoundCompleted: false });
+  const [previousLogs, setPreviousLogs] = useState<any[]>([]);
+  const [weekProgress, setWeekProgress] = useState({ daysCompleted: 0, totalDaysRequired: 0, isFullRoundCompleted: false ,  completedDayNames: [] as string[] });
+  
+  // State for partially completed days
+  const [startedDays, setStartedDays] = useState<string[]>([]);
 
   const refreshProgress = async (grouped: Record<string, TrackerExercise[]>) => {
     const structure: Record<string, number[]> = {};
@@ -97,18 +106,21 @@ export default function Tracker() {
     fetchPlan();
   }, []);
 
-    useEffect(() => {
+  useEffect(() => {
     setSuccessMsg(''); 
+    setErrorMsg('');
+    setLoggingIndex(null);
+    setWeightInput('');
 
     const checkStatus = async () => {
       if (!selectedDay || !groupedExercises[selectedDay]) return;
       const exerciseIds = groupedExercises[selectedDay].map(ex => ex.id);
       
       try {
-        const { completedThisWeek, completedDate, loggedExerciseIds } = await checkWeekLog(selectedDay, exerciseIds);
+        const { completedThisWeek, completedDate, loggedExerciseIds, logs } = await checkWeekLog(selectedDay, exerciseIds);
         
-        // This will now correctly set the green buttons when you switch days
         setLoggedIds(Array.isArray(loggedExerciseIds) ? loggedExerciseIds : []);
+        setPreviousLogs(Array.isArray(logs) ? logs : []);
         
         if (weekProgress.isFullRoundCompleted) {
           setAlreadyPlayedThisWeek(false);
@@ -117,6 +129,11 @@ export default function Tracker() {
           setAlreadyPlayedThisWeek(completedThisWeek);
           setPlayedDate(completedDate);
         }
+
+        // Fetch the started days here
+        const days = await getStartedDays();
+        setStartedDays(days);
+
       } catch (err) {
         console.error(err);
       }
@@ -126,43 +143,68 @@ export default function Tracker() {
 
   const handleLogExercise = async (ex: TrackerExercise, index: number) => {
     if (!activePlan) return;
+
+    const parsedWeight = Number(weightInput);
+    if (weightInput === '' || isNaN(parsedWeight) || parsedWeight <= 0) {
+      setErrorMsg("Weight must be a positive number greater than 0.");
+      return;
+    }
+
+    setErrorMsg('');
     
     try {
-      // 1. Save to database
       await saveWorkoutLog({
         planName: selectedDay, 
         exerciseId: ex.id,
         exerciseName: ex.exerciseName,
         sets: ex.sets,
         reps: ex.reps,
-        weightKg: weightInput ? Number(weightInput) : undefined
+        weightKg: parsedWeight
       });
       
       setSuccessMsg(`Logged: ${ex.exerciseName}!`);
       setLoggingIndex(null);
-      setWeightInput('');
 
-      // 2. INSTANT UPDATE: Make the button green immediately
       setLoggedIds((prev) => {
         const safePrev = Array.isArray(prev) ? prev : [];
-        if (!safePrev.includes(ex.id)) {
-          return [...safePrev, ex.id];
-        }
+        if (!safePrev.includes(ex.id)) return [...safePrev, ex.id];
         return safePrev;
       });
 
-      // 3. Update the overall progress bar
+      setPreviousLogs((prev) => {
+        const safePrev = Array.isArray(prev) ? prev : [];
+        const existingIndex = safePrev.findIndex(log => log.exerciseId === ex.id);
+        const newLog = { exerciseId: ex.id, weightKg: parsedWeight, sets: ex.sets, reps: ex.reps };
+
+        if (existingIndex >= 0) {
+          const newArray = [...safePrev];
+          newArray[existingIndex] = newLog;
+          return newArray;
+        } else {
+          return [...safePrev, newLog];
+        }
+      });
+
+      setWeightInput('');
       await refreshProgress(groupedExercises);
       
-      // 4. Check if the whole day is completed (but DON'T overwrite loggedIds!)
       const exerciseIds = groupedExercises[selectedDay].map(e => e.id);
       const { completedThisWeek, completedDate } = await checkWeekLog(selectedDay, exerciseIds);
       
       setAlreadyPlayedThisWeek(completedThisWeek);
       setPlayedDate(completedDate);
+
+      // Refresh started days to show the "In Progress" tag immediately
+      const days = await getStartedDays();
+      setStartedDays(days);
       
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to log", err);
+      if (err.response?.data?.error) {
+        setErrorMsg(err.response.data.error);
+      } else {
+        setErrorMsg("Failed to save log. Please try again.");
+      }
     }
   };
 
@@ -173,11 +215,12 @@ export default function Tracker() {
   const handleStartNewRound = async () => {
     try {
       await resetRound();
-      
       setWeekProgress({ ...weekProgress, daysCompleted: 0, isFullRoundCompleted: false });
       setAlreadyPlayedThisWeek(false);
       setPlayedDate(null);
       setLoggedIds([]); 
+      setPreviousLogs([]);
+      setStartedDays([]); // Clear started days for new round
       setSelectedDay(availableDays[0]); 
       setSuccessMsg("New round started! Let's get to work.");
     } catch (err) {
@@ -215,12 +258,7 @@ export default function Tracker() {
           
           {weekProgress.isFullRoundCompleted && (
             <Box className="flex justify-end mt-4">
-              <Button 
-                variant="contained" 
-                color="success" 
-                startIcon={<RestartAltIcon />}
-                onClick={handleStartNewRound}
-              >
+              <Button variant="contained" color="success" startIcon={<RestartAltIcon />} onClick={handleStartNewRound}>
                 Start New Round
               </Button>
             </Box>
@@ -239,14 +277,37 @@ export default function Tracker() {
               label="Select Workout Day"
               onChange={(e) => setSelectedDay(e.target.value)}
             >
-              {availableDays.map((day) => (
-                <MenuItem key={day} value={day} className="whitespace-normal break-words">{day}</MenuItem>
-              ))}
+                       {availableDays.map((day) => {
+                // Check if this day is started
+                const isStarted = startedDays.includes(day);
+                // Check if this day is fully completed
+                const isFullyCompleted = weekProgress.completedDayNames.includes(day);
+                
+                const isCurrent = selectedDay === day; 
+                
+                // Only show the chip if it's started, NOT fully completed, NOT current, and the round isn't complete
+                const showChip = isStarted && !isFullyCompleted && !isCurrent && !weekProgress.isFullRoundCompleted;
+
+                return (
+                  <MenuItem key={day} value={day} className="whitespace-normal break-words flex justify-between">
+                    <span>{day}</span>
+                    {showChip && (
+                      <Chip 
+                        label="⏳ Started" 
+                        size="small" 
+                        color="warning" 
+                        className="ml-2 h-6 text-xs" 
+                      />
+                    )}
+                  </MenuItem>
+                );
+              })}
             </Select>
           </FormControl>
         </div>
 
         {successMsg && <Alert severity="success" className="mb-4">{successMsg}</Alert>}
+        {errorMsg && <Alert severity="error" className="mb-4">{errorMsg}</Alert>}
 
         {alreadyPlayedThisWeek && playedDate && (
           <Alert severity="warning" className="mb-4" sx={{ wordBreak: 'break-word' }}>
@@ -258,7 +319,6 @@ export default function Tracker() {
         <Paper className="p-0 md:p-4">
           <List>
             {groupedExercises[selectedDay]?.map((ex, index) => {
-              // FINAL SAFETY CHECK: Ensure loggedIds is an array before checking
               const safeLoggedIds = Array.isArray(loggedIds) ? loggedIds : [];
               const isLogged = safeLoggedIds.includes(ex.id);
 
@@ -280,9 +340,18 @@ export default function Tracker() {
                         value={weightInput}
                         onChange={(e) => setWeightInput(e.target.value)}
                         className="w-full sm:w-32"
+                        sx={{ min: "0.1", step: "0.1" }}
+                        error={weightInput !== '' && Number(weightInput) <= 0} 
+                        helperText={weightInput !== '' && Number(weightInput) <= 0 ? "Must be > 0" : ""} 
                       />
                       <div className="flex gap-2 w-full sm:w-auto">
-                        <Button variant="contained" color="success" onClick={() => handleLogExercise(ex, index)} fullWidth>
+                        <Button 
+                          variant="contained" 
+                          color="success" 
+                          onClick={() => handleLogExercise(ex, index)} 
+                          fullWidth
+                          disabled={weightInput === '' || Number(weightInput) <= 0}
+                        >
                           Save
                         </Button>
                         <Button variant="text" color="inherit" onClick={() => setLoggingIndex(null)} fullWidth>
@@ -295,10 +364,18 @@ export default function Tracker() {
                       startIcon={isLogged ? <CheckCircleIcon /> : <RadioButtonUncheckedIcon />} 
                       variant={isLogged ? "contained" : "outlined"} 
                       color={isLogged ? "success" : "primary"}
-                      onClick={() => setLoggingIndex(index)}
+                      onClick={() => {
+                        if (isLogged) {
+                          const oldLog = previousLogs.find(log => log.exerciseId === ex.id);
+                          setWeightInput(oldLog && oldLog.weightKg ? String(oldLog.weightKg) : '');
+                        } else {
+                          setWeightInput('');
+                        }
+                        setLoggingIndex(index);
+                      }}
                       className="mt-2 md:mt-0 w-full md:w-auto"
                     >
-                      {isLogged ? "Completed" : "Log Set"}
+                      {isLogged ? "Update Log" : "Log Set"}
                     </Button>
                   )}
                 </ListItem>
