@@ -1,22 +1,23 @@
 // src/pages/ManualPlans.tsx
 import { useState, useEffect, ChangeEvent } from 'react';
+import { useSearchParams } from 'react-router-dom'; // <-- Import useSearchParams
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
   Typography, Paper, Box, TextField, Button, Alert,
   CircularProgress, IconButton, Dialog, DialogTitle,
-  DialogContent, DialogContentText, DialogActions, MenuItem
+  DialogContent, DialogContentText, DialogActions, MenuItem, Divider
 } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
 import SaveIcon from '@mui/icons-material/Save';
 import Layout from '../components/Layout';
-import { AiExercise } from '../types';
+import { ManualPlan, AiExercise } from '../types';
 import {
   getManualPlans,
   createManualPlan,
-  updateManualPlan,
+  updateManualPlan, 
   getManualUploadUrls,
   uploadImageToStorage
 } from '../api/manualPlan';
@@ -27,38 +28,21 @@ const planSchema = z.object({
 });
 type PlanForm = z.infer<typeof planSchema>;
 
-interface DaySection {
-  id: string;
-  dayName: string;
-}
-
-const createDaySection = (dayName: string, index = 0): DaySection => ({
-  id: `day-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`,
-  dayName,
-});
-
 export default function ManualPlans() {
+  const [searchParams] = useSearchParams(); // <-- Get URL params
   const [fetching, setFetching] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
   const [existingPlanId, setExistingPlanId] = useState<number | null>(null);
-  const [daySections, setDaySections] = useState<DaySection[]>([]);
   const [formExercises, setFormExercises] = useState<AiExercise[]>([]);
   const [imageFiles, setImageFiles] = useState<File[]>([]);
+  const [durationWeeks, setDurationWeeks] = useState<number>(4);
 
-  // Add exercise dialog state
   const [showAddDialog, setShowAddDialog] = useState(false);
-  const [newExercise, setNewExercise] = useState<AiExercise>({
-    day: '',
-    exerciseName: '',
-    sets: 3,
-    reps: '10',
-    notes: '',
-  });
+  const [newExercise, setNewExercise] = useState<AiExercise>({ day: 'Day 1: Push', exerciseName: '', sets: 3, reps: '10', notes: '' });
 
-  // Confirmation Dialog State
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [pendingPayload, setPendingPayload] = useState<any>(null);
 
@@ -67,64 +51,69 @@ export default function ManualPlans() {
     defaultValues: { name: '', schedule: '5 days on, 2 off' }
   });
 
-  // Load existing plan on mount
-  useEffect(() => {
-    const loadExistingPlan = async () => {
+   useEffect(() => {
+    let isMounted = true; // <-- Add a flag to prevent double-runs
+
+    const loadData = async () => {
+      const isCreatingNew = searchParams.get('new') === 'true';
+
+      if (isCreatingNew) {
+        setExistingPlanId(null);
+        reset({ name: '', schedule: '5 days on, 2 off' });
+        setDurationWeeks(4);
+        setFormExercises([]); 
+        setFetching(false);
+        return; // Exit early, do NOT call getManualPlans
+      }
+
       try {
         const plans = await getManualPlans();
-        if (plans.length > 0) {
-          const plan = plans[0];
-          const exercisesList: AiExercise[] = plan.exercises?.exercises || [];
-          const uniqueDays = Array.from(
-            new Set(exercisesList.map((ex) => ex.day).filter(Boolean))
-          );
-
+        if (isMounted && plans.length > 0) { // <-- Check if still mounted
+          const plan = plans[0]; 
           setExistingPlanId(plan.id);
           reset({
             name: plan.name,
             schedule: plan.exercises?.schedule || '5 days on, 2 off',
           });
-          setFormExercises([...exercisesList]);
-          setDaySections(uniqueDays.map((dayName, idx) => createDaySection(dayName, idx)));
+          setDurationWeeks(plan.durationWeeks || 4);
+          setFormExercises([...(plan.exercises?.exercises || [])]);
         }
       } catch (err) {
-        setError('Failed to load plan data.');
+        if (isMounted) setError('Failed to load plan data.');
       } finally {
-        setFetching(false);
+        if (isMounted) setFetching(false);
       }
     };
-    loadExistingPlan();
-  }, [reset]);
 
-  const availableDays = daySections.map((section) => section.dayName).filter(Boolean);
+    loadData();
 
-  // --- Handlers ---
-  const handleExerciseChange = (
-    globalIndex: number,
-    field: keyof AiExercise,
-    value: string | number
-  ) => {
+    return () => {
+      isMounted = false; // Cleanup function
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // <-- EMPTY DEPENDENCY ARRAY: Only run ONCE on mount
+
+  const groupedExercises = formExercises.reduce((acc, ex) => {
+    if (!acc[ex.day]) acc[ex.day] = [];
+    acc[ex.day].push(ex);
+    return acc;
+  }, {} as Record<string, AiExercise[]>);
+
+  const availableDays = Object.keys(groupedExercises);
+  if (availableDays.length === 0) availableDays.push('Day 1: Push');
+
+  const handleExerciseChange = (globalIndex: number, field: keyof AiExercise, value: string | number) => {
     const updated = [...formExercises];
     updated[globalIndex] = { ...updated[globalIndex], [field]: value };
     setFormExercises(updated);
   };
 
-  // Rename the Day while keeping section.id stable so the input never remounts
-  const handleRenameDay = (sectionId: string, newDayName: string) => {
-    setDaySections((prevSections) => {
-      const target = prevSections.find((s) => s.id === sectionId);
-      const oldDayName = target?.dayName ?? '';
-
-      setFormExercises((prevExercises) =>
-        prevExercises.map((ex) =>
-          ex.day === oldDayName ? { ...ex, day: newDayName } : ex
-        )
-      );
-
-      return prevSections.map((s) =>
-        s.id === sectionId ? { ...s, dayName: newDayName } : s
-      );
+  const handleRenameDay = (oldDayName: string, newDayName: string) => {
+    const updated = formExercises.map(ex => {
+      if (ex.day === oldDayName) return { ...ex, day: newDayName };
+      return ex;
     });
+    setFormExercises(updated);
   };
 
   const handleDeleteExercise = (globalIndex: number) => {
@@ -144,42 +133,22 @@ export default function ManualPlans() {
   };
 
   const handleAddExerciseSubmit = () => {
-    const trimmedDay = newExercise.day.trim();
-    const trimmedName = newExercise.exerciseName.trim();
-
-    if (!trimmedDay || !trimmedName) {
+    if (!newExercise.exerciseName || !newExercise.day) {
       setError("Day and Exercise name are required.");
       return;
     }
-
-    const exerciseToAdd: AiExercise = {
-      ...newExercise,
-      day: trimmedDay,
-      exerciseName: trimmedName,
-    };
-
-    setFormExercises((prev) => [...prev, exerciseToAdd]);
-    setDaySections((prev) =>
-      prev.some((s) => s.dayName === trimmedDay)
-        ? prev
-        : [...prev, createDaySection(trimmedDay, prev.length)]
-    );
-
-    setError('');
+    setFormExercises([...formExercises, newExercise]);
     setShowAddDialog(false);
-    setNewExercise({
-      day: trimmedDay,
-      exerciseName: '',
-      sets: 3,
-      reps: '10',
-      notes: '',
-    });
+    setNewExercise({ day: newExercise.day, exerciseName: '', sets: 3, reps: '10', notes: '' });
   };
 
-  // --- Submit ---
   const onSubmit = async (data: PlanForm) => {
     if (formExercises.length === 0) {
       setError("Please add at least one exercise.");
+      return;
+    }
+    if (durationWeeks <= 0) {
+      setError("Duration must be at least 1 week.");
       return;
     }
 
@@ -205,16 +174,20 @@ export default function ManualPlans() {
       };
 
       if (existingPlanId) {
+        // Update Existing
         await updateManualPlan(existingPlanId, {
           name: data.name,
           workoutData,
+          durationWeeks: durationWeeks,
         });
         setSuccessMsg('Plan updated successfully!');
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } else {
+        // Create New
         const payload = {
           name: data.name,
           workoutData,
+          durationWeeks: durationWeeks,
           imageKeys,
           force: false
         };
@@ -230,8 +203,7 @@ export default function ManualPlans() {
   const executeCreate = async (payload: any, force: boolean) => {
     try {
       const newPlan = await createManualPlan({ ...payload, force });
-      const created =  newPlan;
-      setExistingPlanId(created.id);
+      setExistingPlanId(newPlan.id);
       setSuccessMsg('Plan created successfully!');
       setPendingPayload(null);
       setShowConfirmDialog(false);
@@ -262,7 +234,7 @@ export default function ManualPlans() {
   return (
     <Layout>
       <Box className="w-full px-4 md:px-8 py-6 pb-24">
-
+        
         <Box className="flex justify-between items-center mb-6">
           <Typography variant="h4" color="primary">
             {existingPlanId ? 'Edit Manual Plan' : 'Create Manual Plan'}
@@ -274,38 +246,23 @@ export default function ManualPlans() {
 
         <Paper className="p-6 shadow-md border-t-4 border-blue-500 bg-gray-50">
           <form id="manual-plan-form" onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-6">
-
+            
             {/* Metadata */}
             <Paper className="p-4 border border-gray-200">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <Controller
-                  name="name"
-                  control={control}
-                  render={({ field }) => (
-                    <TextField
-                      {...field}
-                      label="Plan Name"
-                      fullWidth
-                      error={!!errors.name}
-                      helperText={errors.name?.message}
-                    />
-                  )}
-                />
-                <Controller
-                  name="schedule"
-                  control={control}
-                  render={({ field }) => (
-                    <TextField
-                      {...field}
-                      label="Schedule (e.g., 5 days on, 2 off)"
-                      fullWidth
-                      error={!!errors.schedule}
-                      helperText={errors.schedule?.message}
-                    />
-                  )}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <Controller name="name" control={control} render={({ field }) => <TextField {...field} label="Plan Name" fullWidth error={!!errors.name} helperText={errors.name?.message} />} />
+                <Controller name="schedule" control={control} render={({ field }) => <TextField {...field} label="Schedule (e.g., 5 days on, 2 off)" fullWidth error={!!errors.schedule} helperText={errors.schedule?.message} />} />
+                
+                <TextField 
+                  label="Duration (Weeks)" 
+                  type="number" 
+                  fullWidth 
+                  value={durationWeeks}
+                  onChange={(e) => setDurationWeeks(Number(e.target.value))}
+                  sx={{ min: 1 }}
                 />
               </div>
-
+              
               {!existingPlanId && (
                 <Box className="flex flex-col gap-2 mt-4 pt-4 border-t border-gray-100">
                   <Typography variant="subtitle2" className="font-bold">Progress Photos (Optional)</Typography>
@@ -313,130 +270,84 @@ export default function ManualPlans() {
                     Upload Photos (Max 3)
                     <input type="file" hidden multiple accept="image/*" onChange={handleFileChange} />
                   </Button>
-                  {imageFiles.length > 0 && (
-                    <Typography variant="body2" color="success.main">{imageFiles.length} attached ✓</Typography>
-                  )}
+                  {imageFiles.length > 0 && <Typography variant="body2" color="success.main">{imageFiles.length} attached ✓</Typography>}
                 </Box>
               )}
             </Paper>
 
-            {/* Grouped Exercises with Stable Day Section Keys */}
+            {/* Grouped Exercises */}
             <div className="flex flex-col gap-6">
-              {daySections.map((section) => {
-                const dayExercises = formExercises.filter((ex) => ex.day === section.dayName);
-
-                return (
-                  <Paper key={section.id} className="p-4 border-l-4 border-blue-500 shadow-sm">
-                    {/* Editable Day Header */}
-                    <div className="mb-4 bg-blue-50 p-2 rounded">
-                      <TextField
-                        value={section.dayName}
-                        onChange={(e) => handleRenameDay(section.id, e.target.value)}
-                        variant="standard"
-                        fullWidth
-                        placeholder="e.g., Day 1: Push"
-                        slotProps={{
-                          input: {
-                            disableUnderline: false,
-                            style: { fontSize: '1.25rem', fontWeight: 'bold', color: '#1976d2' },
-                          },
-                        }}
-                      />
-                    </div>
-
-                    <div className="flex flex-col gap-4">
-                      {dayExercises.map((ex) => {
-                        const globalIndex = formExercises.indexOf(ex);
-                        return (
-                          <div
-                            key={globalIndex}
-                            className="border border-gray-200 rounded p-3 bg-white md:border-none md:p-0 md:bg-transparent"
-                          >
-                            <div className="flex flex-col md:flex-row gap-3 items-start md:items-center">
-                              <TextField
-                                label="Exercise Name"
-                                size="small"
-                                className="w-full md:w-1/3"
-                                value={ex.exerciseName}
-                                onChange={(e) => handleExerciseChange(globalIndex, 'exerciseName', e.target.value)}
-                              />
-                              <TextField
-                                label="Sets"
-                                type="number"
-                                size="small"
-                                className="w-full md:w-24"
-                                value={ex.sets}
-                                onChange={(e) => handleExerciseChange(globalIndex, 'sets', Number(e.target.value))}
-                              />
-                              <TextField
-                                label="Reps"
-                                size="small"
-                                className="w-full md:w-28"
-                                value={ex.reps}
-                                onChange={(e) => handleExerciseChange(globalIndex, 'reps', e.target.value)}
-                              />
-                              <TextField
-                                label="Notes"
-                                size="small"
-                                className="w-full md:flex-grow"
-                                value={ex.notes}
-                                onChange={(e) => handleExerciseChange(globalIndex, 'notes', e.target.value)}
-                              />
-                              <IconButton
-                                color="error"
-                                onClick={() => handleDeleteExercise(globalIndex)}
-                                className="self-end md:self-center"
-                              >
-                                <DeleteIcon />
-                              </IconButton>
-                            </div>
+              {Object.entries(groupedExercises).map(([day, exercises]) => (
+                <Paper key={day} className="p-4 border-l-4 border-blue-500 shadow-sm">
+                  
+                  <div className="mb-4 bg-blue-50 p-2 rounded">
+                    <TextField
+                      value={day}
+                      onChange={(e) => handleRenameDay(day, e.target.value)}
+                      variant="standard"
+                      fullWidth
+                      placeholder="e.g., Day 1: Push"
+                      slotProps={{
+                        input: {
+                          disableUnderline: true,
+                          style: { fontSize: '1.25rem', fontWeight: 'bold', color: '#1976d2' }
+                        }
+                      }}
+                    />
+                  </div>
+                  
+                  <div className="flex flex-col gap-4">
+                    {exercises.map((ex) => {
+                      const globalIndex = formExercises.findIndex(e => e === ex);
+                      return (
+                        <div key={globalIndex} className="border border-gray-200 rounded p-3 bg-white md:border-none md:p-0 md:bg-transparent">
+                          <div className="flex flex-col md:flex-row gap-3 items-start md:items-center">
+                            <TextField label="Exercise Name" size="small" className="w-full md:w-1/3" value={ex.exerciseName} onChange={(e) => handleExerciseChange(globalIndex, 'exerciseName', e.target.value)} />
+                            <TextField label="Sets" type="number" size="small" className="w-full md:w-24" value={ex.sets} onChange={(e) => handleExerciseChange(globalIndex, 'sets', Number(e.target.value))} />
+                            <TextField label="Reps" size="small" className="w-full md:w-28" value={ex.reps} onChange={(e) => handleExerciseChange(globalIndex, 'reps', e.target.value)} />
+                            <TextField label="Notes" size="small" className="w-full md:flex-grow" value={ex.notes} onChange={(e) => handleExerciseChange(globalIndex, 'notes', e.target.value)} />
+                            <IconButton color="error" onClick={() => handleDeleteExercise(globalIndex)} className="self-end md:self-center"><DeleteIcon /></IconButton>
                           </div>
-                        );
-                      })}
-                    </div>
-                  </Paper>
-                );
-              })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </Paper>
+              ))}
             </div>
           </form>
         </Paper>
 
         {/* --- FIXED BOTTOM ACTION BAR --- */}
         <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-300 p-3 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)] z-50 flex justify-between items-center">
-          <Button
-            type="button"
-            startIcon={<AddIcon />}
-            variant="outlined"
+          <Button 
+            type="button" 
+            startIcon={<AddIcon />} 
+            variant="outlined" 
             onClick={() => {
               const defaultDay = availableDays.length > 0 ? availableDays[availableDays.length - 1] : '';
-              setNewExercise({
-                day: defaultDay,
-                exerciseName: '',
-                sets: 3,
-                reps: '10',
-                notes: '',
-              });
+              setNewExercise({ ...newExercise, day: defaultDay });
               setShowAddDialog(true);
             }}
           >
             Add Exercise
           </Button>
-
+          
           <div className="flex gap-4">
-            <Button
+            <Button 
               type="button"
-              variant="text"
+              variant="text" 
               color="inherit"
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
             >
               Back to Top
             </Button>
-            <Button
-              type="submit"
+            <Button 
+              type="submit" 
               form="manual-plan-form"
-              startIcon={loading ? <CircularProgress size={20} /> : <SaveIcon />}
-              variant="contained"
-              color="success"
+              startIcon={loading ? <CircularProgress size={20} /> : <SaveIcon />} 
+              variant="contained" 
+              color="success" 
               disabled={loading}
             >
               {loading ? 'Saving...' : 'Save Plan'}
@@ -449,6 +360,7 @@ export default function ManualPlans() {
           <DialogTitle>Add New Exercise</DialogTitle>
           <DialogContent>
             <div className="flex flex-col gap-4 mt-2">
+              
               <TextField
                 select
                 label="Select Day"
@@ -457,7 +369,7 @@ export default function ManualPlans() {
                 onChange={(e) => {
                   const val = e.target.value;
                   if (val === 'New Day') {
-                    setNewExercise({ ...newExercise, day: '' });
+                    setNewExercise({ ...newExercise, day: '' }); 
                   } else {
                     setNewExercise({ ...newExercise, day: val });
                   }
@@ -471,7 +383,7 @@ export default function ManualPlans() {
                 </MenuItem>
               </TextField>
 
-              {!availableDays.includes(newExercise.day) && (
+              {(!availableDays.includes(newExercise.day)) && (
                 <TextField
                   label="Enter New Day Name (e.g., Day 4: Arms)"
                   fullWidth
@@ -481,42 +393,17 @@ export default function ManualPlans() {
                 />
               )}
 
-              <TextField
-                label="Exercise Name"
-                fullWidth
-                value={newExercise.exerciseName}
-                onChange={(e) => setNewExercise({ ...newExercise, exerciseName: e.target.value })}
-              />
+              <TextField label="Exercise Name" fullWidth value={newExercise.exerciseName} onChange={(e) => setNewExercise({ ...newExercise, exerciseName: e.target.value })} />
               <div className="flex gap-4">
-                <TextField
-                  label="Sets"
-                  type="number"
-                  fullWidth
-                  value={newExercise.sets}
-                  onChange={(e) => setNewExercise({ ...newExercise, sets: Number(e.target.value) })}
-                />
-                <TextField
-                  label="Reps"
-                  fullWidth
-                  value={newExercise.reps}
-                  onChange={(e) => setNewExercise({ ...newExercise, reps: e.target.value })}
-                />
+                <TextField label="Sets" type="number" fullWidth value={newExercise.sets} onChange={(e) => setNewExercise({ ...newExercise, sets: Number(e.target.value) })} />
+                <TextField label="Reps" fullWidth value={newExercise.reps} onChange={(e) => setNewExercise({ ...newExercise, reps: e.target.value })} />
               </div>
-              <TextField
-                label="Notes"
-                fullWidth
-                multiline
-                rows={2}
-                value={newExercise.notes}
-                onChange={(e) => setNewExercise({ ...newExercise, notes: e.target.value })}
-              />
+              <TextField label="Notes" fullWidth multiline rows={2} value={newExercise.notes} onChange={(e) => setNewExercise({ ...newExercise, notes: e.target.value })} />
             </div>
           </DialogContent>
           <DialogActions>
             <Button onClick={() => setShowAddDialog(false)}>Cancel</Button>
-            <Button onClick={handleAddExerciseSubmit} variant="contained" color="primary">
-              Add Exercise
-            </Button>
+            <Button onClick={handleAddExerciseSubmit} variant="contained" color="primary">Add Exercise</Button>
           </DialogActions>
         </Dialog>
 
@@ -530,14 +417,7 @@ export default function ManualPlans() {
           </DialogContent>
           <DialogActions>
             <Button onClick={() => setShowConfirmDialog(false)} color="primary">Cancel</Button>
-            <Button
-              onClick={() => {
-                if (pendingPayload) executeCreate(pendingPayload, true);
-              }}
-              color="error"
-              variant="contained"
-              disabled={loading}
-            >
+            <Button onClick={() => { if (pendingPayload) executeCreate(pendingPayload, true); }} color="error" variant="contained" disabled={loading}>
               {loading ? 'Replacing...' : 'Yes, Replace Plan'}
             </Button>
           </DialogActions>

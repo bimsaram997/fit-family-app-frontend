@@ -59,6 +59,8 @@ export interface AiPlan {
 export interface ManualPlan {
   id: number;
   name: string;
+   durationWeeks: number;
+  nextAnalysisDate: string;
   exercises: {
     schedule: string;
     bodyAnalysis: string;

@@ -10,6 +10,7 @@ export interface CreateManualPlanPayload {
     bodyAnalysis: string;
     exercises: AiExercise[];
   };
+  durationWeeks: number;
   imageKeys: string[];
   force?: boolean;
 }
@@ -41,8 +42,14 @@ export async function deleteManualPlan(planId: number): Promise<void> {
 
 export const updateManualPlan = async (
   id: number,
-  data: { name: string; workoutData: any; isActive?: boolean }
+  data: { 
+    name?: string; 
+    workoutData?: any; 
+    isActive?: boolean;
+    durationWeeks?: number;   // <-- Add this
+    nextAnalysisDate?: string; // <-- Add this
+  }
 ) => {
-const response = await apiClient.put(`/manual/${id}`, data);
+  const response = await apiClient.put(`/manual/${id}`, data);
   return response.data.plan ?? response.data;
 };
