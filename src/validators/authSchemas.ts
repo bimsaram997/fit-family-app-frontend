@@ -11,6 +11,7 @@ export const registerSchema = z.object({
   weight_kg: z.preprocess((val) => Number(val), z.number().positive("Weight must be a positive number")),
   height_cm: z.preprocess((val) => Number(val), z.number().positive("Height must be a positive number")),
   goal_weight_kg: z.preprocess((val) => Number(val), z.number().positive("Goal weight must be a positive number")),
+   targetDate: z.string().min(1, "Target date is required"),
   activityLevel: z.enum(["sedentary", "light", "moderate", "very_active"]),
 });
 

@@ -7,11 +7,14 @@ import {
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import FitnessCenterIcon from '@mui/icons-material/FitnessCenter';
 import EventNoteIcon from '@mui/icons-material/EventNote';
+import TrendingDownIcon from '@mui/icons-material/TrendingDown';
 import Layout from '../components/Layout';
+import MiniWeightChart from '../components/MiniWeightChart';
 import { User, AiPlan, ManualPlan } from '../types';
 import { authService } from '../api/auth';
-import { getAiStatus, updateAiPlan } from '../api/ai'; // Need updateAiPlan
-import { getManualPlans, updateManualPlan } from '../api/manualPlan'; // Need updateManualPlan
+import { getAiStatus, updateAiPlan } from '../api/ai'; 
+import { getManualPlans, updateManualPlan } from '../api/manualPlan';
+import { getWeightHistory, WeightLog } from '../api/weight';
 
 type ActivePlan = AiPlan | ManualPlan;
 
@@ -19,14 +22,15 @@ export default function Dashboard() {
   const [user, setUser] = useState<User | null>(null);
   const [activePlan, setActivePlan] = useState<ActivePlan | null>(null);
   const [loadingPlan, setLoadingPlan] = useState(true);
-  const [updating, setUpdating] = useState(false); // Loading state for the quick update
+  const [updating, setUpdating] = useState(false);
+  const [weightHistory, setWeightHistory] = useState<WeightLog[]>([]);
+
   const navigate = useNavigate();
 
   const loadPlan = async () => {
     setLoadingPlan(true);
     try {
       const aiData = await getAiStatus();
-
       if (!aiData.needsNewPlan && aiData.plan) {
         setActivePlan(aiData.plan);
       } else {
@@ -54,6 +58,16 @@ export default function Dashboard() {
     if (savedUser) {
       setUser(JSON.parse(savedUser));
       loadPlan();
+
+      const fetchWeights = async () => {
+        try {
+          const data = await getWeightHistory();
+          setWeightHistory(data.slice(-7)); 
+        } catch (err) {
+          console.error("Failed to load weights", err);
+        }
+      };
+      fetchWeights();
     }
   }, [navigate]);
 
@@ -74,12 +88,10 @@ export default function Dashboard() {
 
   const checkPlanExpiry = () => {
     if (!activePlan || !activePlan.nextAnalysisDate) return { isExpiring: false, daysLeft: 0, dateStr: '' };
-
     const nextDate = new Date(activePlan.nextAnalysisDate);
     const today = new Date();
     const diffTime = nextDate.getTime() - today.getTime();
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    
     return {
       isExpiring: diffDays <= 7,
       daysLeft: diffDays,
@@ -87,16 +99,13 @@ export default function Dashboard() {
     };
   };
 
-  // Function to quickly extend the current plan by a few weeks
   const handleQuickExtend = async () => {
     if (!activePlan) return;
-    
     const weeksToAdd = window.prompt("How many weeks do you want to extend this plan by?", "2");
     if (!weeksToAdd || isNaN(Number(weeksToAdd))) return;
 
     setUpdating(true);
     try {
-      // Calculate new date
       const currentDate = new Date(activePlan.nextAnalysisDate || new Date());
       currentDate.setDate(currentDate.getDate() + (Number(weeksToAdd) * 7));
       const newDateStr = currentDate.toISOString().split('T')[0];
@@ -116,8 +125,6 @@ export default function Dashboard() {
           workoutData: activePlan.exercises
         });
       }
-
-      // Reload to show the new date
       await loadPlan(); 
     } catch (err) {
       console.error("Failed to extend plan", err);
@@ -126,69 +133,64 @@ export default function Dashboard() {
       setUpdating(false);
     }
   };
+  
+  const formatActivityLevel = (level: string) => {
+    return level
+      .split('_')
+      .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+      .join(' ');
+  };
 
   const nextWorkout = getNextWorkout();
   const expiryInfo = checkPlanExpiry();
 
+  // Use the latest weight from history, or fallback to user profile
+  const latestWeight = weightHistory.length > 0 
+    ? weightHistory[weightHistory.length - 1].weightKg 
+    : user.weightKg;
+
   return (
     <Layout>
       {/* Header */}
+         {/* Header */}
       <Box className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
         <div>
-          <Typography variant="h4">Welcome back, {user.name}!</Typography>
-          <Typography variant="subtitle1" color="text.secondary">
-            Activity Level: {user.activityLevel}
+          <Typography variant="h4" className="font-bold text-gray-800">
+            Welcome back, {user.name}!
           </Typography>
+          <Box className="flex items-center gap-2 mt-1">
+            <Typography variant="body2" color="text.secondary">
+              Activity Level:
+            </Typography>
+            <Chip 
+              label={formatActivityLevel(user.activityLevel)} 
+              size="small" 
+              color="primary" 
+              variant="outlined" 
+              className="font-medium"
+            />
+          </Box>
         </div>
         <Button variant="outlined" color="error" onClick={handleLogout}>
           Logout
         </Button>
       </Box>
 
-      {/* EXPIRY WARNING ALERT WITH 3 CHOICES */}
+      {/* EXPIRY WARNING ALERT */}
       {activePlan && expiryInfo.isExpiring && (
-        <Alert 
-          severity="warning" 
-          className="mb-6"
-        >
+        <Alert severity="warning" className="mb-6">
           <Typography variant="subtitle1" className="font-bold mb-2">
             Your plan is due for analysis in {expiryInfo.daysLeft} days ({expiryInfo.dateStr}).
           </Typography>
-          <Typography variant="body2" className="mb-4">
-            What would you like to do next?
-          </Typography>
-          
+          <Typography variant="body2" className="mb-4">What would you like to do next?</Typography>
           <Box className="flex flex-wrap gap-3">
-            {/* Choice 1: Extend Current */}
-            <Button 
-              variant="contained" 
-              color="inherit" 
-              size="small" 
-              onClick={handleQuickExtend}
-              disabled={updating}
-            >
+            <Button variant="contained" color="inherit" size="small" onClick={handleQuickExtend} disabled={updating}>
               {updating ? 'Updating...' : 'Extend Current Plan'}
             </Button>
-
-            {/* Choice 2: Create AI Plan */}
-            <Button 
-              variant="outlined" 
-              color="inherit" 
-              size="small" 
-              component={Link} 
-              to="/ai-trainer"
-            >
+            <Button variant="outlined" color="inherit" size="small" component={Link} to="/ai-trainer">
               Start New AI Plan
             </Button>
-
-            {/* Choice 3: Create Manual Plan */}
-            <Button 
-              variant="outlined" 
-              color="inherit" 
-              size="small" 
-              component={Link} 
-              to="/manual-plans?new=true"
-            >
+            <Button variant="outlined" color="inherit" size="small" component={Link} to="/manual-plans?new=true">
               Start New Manual Plan
             </Button>
           </Box>
@@ -197,6 +199,8 @@ export default function Dashboard() {
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+        
+        {/* Card 1: Calories */}
         <Paper elevation={2} className="p-6 border-t-4 border-blue-500">
           <Typography variant="h6" color="text.secondary">Daily Calories</Typography>
           <Typography variant="h3" className="font-bold mt-2">
@@ -205,12 +209,29 @@ export default function Dashboard() {
           <Typography variant="body2" color="text.secondary">kcal / day</Typography>
         </Paper>
 
-        <Paper elevation={2} className="p-6 border-t-4 border-green-500">
-          <Typography variant="h6" color="text.secondary">Current Weight</Typography>
-          <Typography variant="h3" className="font-bold mt-2">
-            {user.weightKg} <span className="text-xl">kg</span>
-          </Typography>
-          <Typography variant="body2" color="text.secondary">Target: {user.goalWeightKg} kg</Typography>
+        {/* Card 2: Current Weight + Mini Chart */}
+        <Paper elevation={2} className="p-6 border-t-4 border-green-500 relative overflow-hidden flex flex-col justify-between">
+          <div>
+            <Box className="flex justify-between items-start">
+              <div>
+                <Typography variant="h6" color="text.secondary">Current Weight</Typography>
+                <Typography variant="h3" className="font-bold mt-2">
+                  {latestWeight} <span className="text-xl">kg</span>
+                </Typography>
+              </div>
+              <Chip 
+                icon={<TrendingDownIcon />} 
+                label={`Goal: ${user.goalWeightKg} kg`} 
+                size="small" 
+                variant="outlined" 
+                color="success" 
+              />
+            </Box>
+          </div>
+          
+          <div className="h-24 w-full mt-4 -mb-2">
+            <MiniWeightChart data={weightHistory} />
+          </div>
         </Paper>
       </div>
 
@@ -224,7 +245,6 @@ export default function Dashboard() {
           <Box className="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-2">
             <div>
               <Typography variant="h6" color="primary">{activePlan.name}</Typography>
-
               <Box className="flex flex-col md:flex-row gap-2 md:gap-4 mt-1">
                 {isAiPlan(activePlan) ? (
                   <Typography variant="body2" color="text.secondary">
@@ -244,18 +264,12 @@ export default function Dashboard() {
                 )}
               </Box>
             </div>
-            <Chip
-              label={isAiPlan(activePlan) ? 'Active AI Plan' : 'Active Manual Plan'}
-              color="success"
-              size="small"
-            />
+            <Chip label={isAiPlan(activePlan) ? 'Active AI Plan' : 'Active Manual Plan'} color="success" size="small" />
           </Box>
 
           <Divider className="mb-4" />
 
-          <Typography variant="subtitle1" className="font-bold mb-2">
-            Up Next:
-          </Typography>
+          <Typography variant="subtitle1" className="font-bold mb-2">Up Next:</Typography>
 
           {nextWorkout ? (
             <List>
@@ -271,49 +285,22 @@ export default function Dashboard() {
           )}
 
           <Box className="flex flex-wrap justify-end gap-3 mt-4">
-            <Button
-              component={Link}
-              to={isAiPlan(activePlan) ? '/manual-plans' : '/ai-trainer'}
-              variant="outlined"
-              color={isAiPlan(activePlan) ? 'primary' : 'secondary'}
-              startIcon={isAiPlan(activePlan) ? <FitnessCenterIcon /> : <AutoAwesomeIcon />}
-            >
+            <Button component={Link} to={isAiPlan(activePlan) ? '/manual-plans' : '/ai-trainer'} variant="outlined" color={isAiPlan(activePlan) ? 'primary' : 'secondary'} startIcon={isAiPlan(activePlan) ? <FitnessCenterIcon /> : <AutoAwesomeIcon />}>
               {isAiPlan(activePlan) ? 'Switch to Manual Plan' : 'Switch to AI Plan'}
             </Button>
-
-            <Button
-              component={Link}
-              to={isAiPlan(activePlan) ? '/ai-trainer' : '/manual-plans'}
-              variant="contained"
-              color="secondary"
-            >
+            <Button component={Link} to={isAiPlan(activePlan) ? '/ai-trainer' : '/manual-plans'} variant="contained" color="secondary">
               View & Edit Full Plan
             </Button>
           </Box>
         </Paper>
       ) : (
-        // NO ACTIVE PLAN STATE
         <Paper elevation={3} className="p-6 text-center">
-          <Typography variant="h6" color="text.secondary" gutterBottom>
-            You don't have an active plan yet.
-          </Typography>
+          <Typography variant="h6" color="text.secondary" gutterBottom>You don't have an active plan yet.</Typography>
           <Box className="flex justify-center gap-4 mt-4">
-            <Button
-              component={Link}
-              to="/ai-trainer"
-              variant="contained"
-              color="secondary"
-              startIcon={<AutoAwesomeIcon />}
-            >
+            <Button component={Link} to="/ai-trainer" variant="contained" color="secondary" startIcon={<AutoAwesomeIcon />}>
               Generate AI Plan
             </Button>
-            <Button
-              component={Link}
-              to="/manual-plans"
-              variant="outlined"
-              color="primary"
-              startIcon={<FitnessCenterIcon />}
-            >
+            <Button component={Link} to="/manual-plans" variant="outlined" color="primary" startIcon={<FitnessCenterIcon />}>
               Create Manual Plan
             </Button>
           </Box>
